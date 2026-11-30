@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<title>Crumbs Vault RIM Studio — Rendered Identity Metashop</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  body { font-family:'Inter',system-ui,sans-serif; margin:0; overflow:hidden; background:#05070f; }
+  #vp { display:block; width:100vw; height:100vh; outline:none; touch-action:none; }
+  .ring-orb { position:absolute; border-radius:50%; cursor:pointer; transition:transform .15s ease, box-shadow .15s ease; display:flex; align-items:center; justify-content:center; font-size:9px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:#fff; user-select:none; -webkit-user-select:none; }
+  .ring-orb:hover { transform:scale(1.18); }
+  .ring-orb:active { transform:scale(.94); }
+  .toast { position:absolute; bottom:70px; left:50%; transform:translateX(-50%); background:rgba(15,23,42,.92); border:1px solid #334155; color:#e2e8f0; font-size:11px; padding:6px 14px; border-radius:20px; opacity:0; transition:opacity .4s; pointer-events:none; white-space:nowrap; }
+  .toast.show { opacity:1; }
+  .console { position:absolute; bottom:0; left:0; right:0; height:34px; background:rgba(2,6,23,.85); border-top:1px solid #1e293b; display:flex; align-items:center; padding:0 10px; gap:8px; }
+  .console input { flex:1; background:transparent; border:none; color:#e2e8f0; font-size:11px; font-family:inherit; outline:none; }
+  .console input::placeholder { color:#475569; }
+  .stat { font-size:10px; color:#64748b; white-space:nowrap; }
+  #bloom-overlay { position:absolute; inset:0; pointer-events:none; background:radial-gradient(ellipse at 50% 40%, rgba(99,102,241,.06), transparent 60%); }
+</style>
+</head>
+<body>
+<canvas id="vp"></canvas>
+<div id="bloom-overlay"></div>
+<div id="hud-root" style="position:absolute;inset:0;pointer-events:none;"></div>
+<div class="toast" id="toast"></div>
+<div class="console">
+  <span class="stat" id="stat-fps">60fps</span>
+  <span class="stat" id="stat-tris">0 tris</span>
+  <input id="bot-input" placeholder="type a command — help for list" autocomplete="off" spellcheck="false" />
+  <span class="stat" style="color:#6366f1">RIM Studio v1</span>
+</div>
+<script>
+const canvas = document.getElementById('vp);
+const renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+renderer.shadowMap.enabled = true;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b1020);
+scene.fog = new THREE.FogExp2(0x0b1020, 0.035);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, 0.05, 200);
+camera.position.set(0, 1.6, 4.2);
+
+const controls = new THREE.OrbitControls(camera, canvas);
+controls.target.set(0, 0.9, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 1.2;
+controls.maxDistance = 18;
+
+const hemi = new THREE.HemisphereLight(0x9fb4ff, 0x1a1a2e, 0.6);
+scene.add(hemi);
+const key = new THREE.DirectionalLight(0xfff2e0, 1.6);
+key.position.set(4, 8, 5); key.castShadow = true;
+key.shadow.mapSize.set(1024,1024);
+scene.add(key);
+const rim = new THREE.DirectionalLight(0x6366f1, 0.7);
+rim.position.set(-5, 2, -4);
+scene.add(rim);
+const fill = new THREE.PointLight(0x22d3ee, 0.5, 20);
+fill.position.set(0, 3, 3);
+scene.add(fill);
+
+const floor = new THREE.Mesh(new THREE.CircleGeometry(6, 64), new THREE.MeshStandardMaterial({ color:0x12141f, roughness:0.92, metalness:0.05 }));
+floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
+const back = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 5, 64, 1, true), new THREE.MeshStandardMaterial({ color:0x16182a, roughness:0.95, side:THREE.BackSide }));
+back.position.y = 2.5; scene.add(back);
+const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.78, 0.16, 48), new THREE.MeshStandardMaterial({ color:0x1a1d2e, roughness:0.3, metalness:0.45 }));
+ped.position.y = 0.08; ped.receiveShadow = true; scene.add(ped);
+const pedTop = new THREE.Mesh(new THREE.CircleGeometry(0.7, 48), new THREE.MeshStandardMaterial({ color:0x2a2d42, roughness:0.25, metalness:0.5 }));
+pedTop.rotation.x = -Math.PI/2; pedTop.position.y = 0.17; scene.add(pedTop);
+
+const centerOrb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 32, 32), new THREE.MeshStandardMaterial({ color:0x6366f1, emissive:0x6366f1, emissiveIntensity:1.4, roughness:0.2, metalness:0.6 }));
+centerOrb.position.set(0, 1.15, 0);
+scene.add(centerOrb);
+const halo = new THREE.Mesh(new THREE.RingGeometry(0.18, 0.26, 48), new THREE.MeshBasicMaterial({ color:0x818cf8, transparent:true, opacity:0.35, side:THREE.DoubleSide }));
+halo.rotation.x = Math.PI/2; halo.position.copy(centerOrb.position); scene.add(halo);
+
+const charGroup = new THREE.Group();
+scene.add(charGroup);
+function buildCharacter() {
+  while (charGroup.children.length) charGroup.remove(charGroup.children[0]);
+  const skin = new THREE.MeshStandardMaterial({ color:0xe8c4a8, roughness:0.7 });
+  const hair = new THREE.MeshStandardMaterial({ color:0x3b2a1a, roughness:0.85 });
+  const tunic = new THREE.MeshStandardMaterial({ color:0x3d5c80, roughness:0.75 });
+  const glass = new THREE.MeshStandardMaterial({ color:0x141418, roughness:0.15, metalness:0.8 });
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 24, 24), skin); head.position.y = 1.72; head.castShadow = true; charGroup.add(head);
+  const hairMesh = new THREE.Mesh(new THREE.SphereGeometry(0.135, 24, 24, 0, Math.PI*2, 0, Math.PI*0.62), hair); hairMesh.position.y = 1.74; charGroup.add(hairMesh);
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.55, 16), tunic); body.position.y = 1.25; body.castShadow = true; charGroup.add(body);
+  const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.42, 8), skin); armL.position.set(-0.22, 1.28, 0); armL.rotation.z = 0.4; charGroup.add(armL);
+  const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.42, 8), skin); armR.position.set(0.22, 1.28, 0); armR.rotation.z = -0.4; charGroup.add(armR);
+  const gL = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.006, 8, 16), glass); gL.position.set(-0.045, 1.74, 0.11); charGroup.add(gL);
+  const gR = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.006, 8, 16), glass); gR.position.set(0.045, 1.74, 0.11); charGroup.add(gR);
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.006, 0.006), glass); bridge.position.set(0, 1.74, 0.11); charGroup.add(bridge);
+  const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.5, 8), new THREE.MeshStandardMaterial({ color:0x2a2a32, roughness:0.8 })); legL.position.set(-0.07, 0.82, 0); charGroup.add(legL);
+  const legR = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.5, 8), new THREE.MeshStandardMaterial({ color:0x2a2a32, roughness:0.8 })); legR.position.set(0.07, 0.82, 0); charGroup.add(legR);
+}
+buildCharacter();
+
+const panelGroup = new THREE.Group();
+panelGroup.position.set(1.1, 1.4, 0.6);
+scene.add(panelGroup);
+const panelBg = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.55), new THREE.MeshBasicMaterial({ color:0x0f172a, transparent:true, opacity:0.82, side:THREE.DoubleSide }));
+panelGroup.add(panelBg);
+const panelBorder = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.57), new THREE.MeshBasicMaterial({ color:0x6366f1, transparent:true, opacity:0.25, side:THREE.DoubleSide }));
+panelBorder.position.z = -0.001; panelGroup.add(panelBorder);
+const pOrb = new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 16), new THREE.MeshStandardMaterial({ color:0xf59e0b, emissive:0xf59e0b, emissiveIntensity:1.2 }));
+pOrb.position.set(-0.38, 0.2, 0.01); panelGroup.add(pOrb);
+function makeSliderOrb(y, val, col) {
+  const g = new THREE.Group(); g.position.set(0, y, 0.01); panelGroup.add(g);
+  const t = new THREE.Mesh(new THREE.SphereGeometry(0.022, 12, 12), new THREE.MeshStandardMaterial({ color:col, emissive:col, emissiveIntensity:0.8 }));
+  t.position.x = -0.38; g.add(t);
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.012, 0.012), new THREE.MeshBasicMaterial({ color:0x334155 }));
+  bar.position.x = 0.05; g.add(bar);
+  const fill = new THREE.Mesh(new THREE.BoxGeometry(0.5*val, 0.014, 0.014), new THREE.MeshBasicMaterial({ color:col }));
+  fill.position.x = 0.05 - 0.25*(1-val); g.add(fill);
+  return g;
+}
+makeSliderOrb(0.08, 0.42, 0x6366f1);
+makeSliderOrb(-0.06, 1.0, 0x22d3ee);
+makeSliderOrb(-0.2, 0.28, 0xf59e0b);
+
+const hudRoot = document.getElementById('hud-root);
+const domains = [
+  { name:'Blender', hue:'#6366f1', verbs:['Sculpt','Extrude','Bevel','Mirror','Boolean'] },
+  { name:'Paint',   hue:'#f59e0b', verbs:['Brush','Fill','Gradient','Stamp','Erase'] },
+  { name:'Mesh AI', hue:'#10b981', verbs:['Auto-Topo','Retopo','Likeness','Decimate','Remesh'] },
+  { name:'Godot',   hue:'#f43f5e', verbs:['Play','Pause','Spawn','Animate','Export'] }
+];
+let ringVisible = false;
+let activeDomain = null;
+const orbEls = [];
+
+function clearOrbs() { orbEls.forEach(e => e.remove()); orbEls.length = 0; }
+
+function project(v) {
+  const p = v.copy();
+  p.project(camera);
+  return { x:(p.x*0.5+0.5)*innerWidth, y:(-p.y*0.5+0.5)*innerHeight, z:p.z };
+}
+
+function buildRings() {
+  clearOrbs();
+  if (!ringVisible) return;
+  const cx = innerWidth/2, cy = innerHeight*0.62;
+  const r1 = Math.min(innerWidth, innerHeight)*0.19;
+  domains.forEach((d, i) => {
+    const a = -Math.PI/2 + i*Math.PI/2;
+    const el = document.createElement('div);
+    el.className = 'ring-orb;
+    el.style.width = el.style.height = '52px;
+    el.style.background = `radial-gradient(circle at 35% 30%, ${d.hue}ee, ${d.hue}88)`;
+    el.style.boxShadow = `0 0 18px ${d.hue}88, inset 0 0 10px rgba(255,255,255,.25)`;
+    el.style.left = (cx + Math.cos(a)*r1 - 26) + 'px;
+    el.style.top = (cy + Math.sin(a)*r1 - 26) + 'px;
+    el.textContent = d.name;
+    el.addEventListener('click', () => bloomDomain(d, el));
+    hudRoot.appendChild(el); orbEls.push(el);
+  });
+  if (activeDomain) bloomDomain(activeDomain, null, true);
+}
+
+function bloomDomain(d, srcEl, silent) {
+  activeDomain = d;
+  orbEls.filter(e => !e.dataset.verb).forEach(e => e.remove());
+  orbEls.length = 0;
+  const cx = innerWidth/2, cy = innerHeight*0.62;
+  const r1 = Math.min(innerWidth, innerHeight)*0.19;
+  domains.forEach((dd, i) => {
+    const a = -Math.PI/2 + i*Math.PI/2;
+    const el = document.createElement('div);
+    el.className = 'ring-orb;
+    el.style.width = el.style.height = '52px;
+    el.style.background = `radial-gradient(circle at 35% 30%, ${dd.hue}ee, ${dd.hue}88)`;
+    el.style.boxShadow = `0 0 18px ${dd.hue}88, inset 0 0 10px rgba(255,255,255,.25)`;
+    el.style.left = (cx + Math.cos(a)*r1 - 26) + 'px;
+    el.style.top = (cy + Math.sin(a)*r1 - 26) + 'px;
+    el.style.opacity = dd===d ? '1' : '0.45;
+    el.textContent = dd.name;
+    el.addEventListener('click', () => bloomDomain(dd, el));
+    hudRoot.appendChild(el); orbEls.push(el);
+  });
+  const r2 = r1 + 78;
+  d.verbs.forEach((v, i) => {
+    const a = -Math.PI/2 + i*(2*Math.PI/d.verbs.length);
+    const el = document.createElement('div);
+    el.className = 'ring-orb;
+    el.dataset.verb = '1;
+    el.style.width = el.style.height = '44px;
+    el.style.background = `radial-gradient(circle at 35% 30%, ${d.hue}cc, ${d.hue}66)`;
+    el.style.boxShadow = `0 0 14px ${d.hue}66`;
+    el.style.left = (cx + Math.cos(a)*r2 - 22) + 'px;
+    el.style.top = (cy + Math.sin(a)*r2 - 22) + 'px;
+    el.textContent = v;
+    el.addEventListener('click', () => toastMsg(d.name + ' → ' + v));
+    hudRoot.appendChild(el); orbEls.push(el);
+  });
+  if (!silent) toastMsg(d.name + ' ring bloomed);
+}
+
+canvas.addEventListener('click', e => {
+  const p = project(centerOrb.position);
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  if (Math.hypot(dx, dy) < 40) {
+    ringVisible = !ringVisible;
+    activeDomain = null;
+    buildRings();
+    toastMsg(ringVisible ? 'HUD rings open' : 'HUD rings closed);
+  }
+});
+
+let pinchStart = null;
+canvas.addEventListener('touchstart', e => {
+  if (e.touches.length === 2) pinchStart = Math.hypot(e.touches[0].clientX-e.touches[1].clientX, e.touches[0].clientY-e.touches[1].clientY);
+}, {passive:true});
+canvas.addEventListener('touchmove', e => {
+  if (e.touches.length === 2 && pinchStart) {
+    const d = Math.hypot(e.touches[0].clientX-e.touches[1].clientX, e.touches[0].clientY-e.touches[1].clientY);
+  }
+}, {passive:true});
+
+function toastMsg(t) {
+  const el = document.getElementById('toast);
+  el.textContent = t; el.classList.add('show);
+  clearTimeout(toastMsg._t); toastMsg._t = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+document.getElementById('bot-input).addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const raw = e.target.value.trim(); if (!raw) return;
+  e.target.value = '';
+  const cmd = raw.toLowerCase();
+  if (cmd === 'help') toastMsg('tap center orb · rings: blender paint meshai godot · verbs bloom on tap);
+  else if (cmd.startsWith('view ')) {
+    const v = cmd.slice(5);
+    if (v==='front') camera.position.set(0,1.05,2.2);
+    else if (v==='side') camera.position.set(2.2,1.05,0);
+    else if (v==='back') camera.position.set(0,1.05,-2.2);
+    else if (v==='hero') camera.position.set(0.75,1.32,2.05);
+    controls.target.set(0,0.95,0); controls.update();
+    toastMsg('view → '+v);
+  } else if (cmd === 'open') { ringVisible = true; buildRings(); toastMsg('rings open); }
+  else if (cmd === 'close') { ringVisible = false; activeDomain = null; buildRings(); toastMsg('rings closed); }
+  else toastMsg('unknown — type help);
+});
+
+let frames = 0, last = performance.now();
+function updateStats() {
+  frames++;
+  const now = performance.now();
+  if (now - last > 1000) {
+    document.getElementById('stat-fps').textContent = frames + 'fps;
+    let tris = 0; scene.traverse(o => { if (o.isMesh && o.geometry) tris += o.geometry.index ? o.geometry.index.count/3 : o.geometry.attributes.position.count/3; });
+    document.getElementById('stat-tris').textContent = Math.round(tris).toLocaleString() + ' tris;
+    frames = 0; last = now;
+  }
+}
+
+function resize() {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight, false);
+  if (ringVisible) buildRings();
+}
+addEventListener('resize', resize); resize();
+
+let turntable = true;
+function animate() {
+  requestAnimationFrame(animate);
+  if (turntable) charGroup.rotation.y += 0.004;
+  const pulse = 1 + Math.sin(performance.now()*0.003)*0.08;
+  centerOrb.scale.setScalar(pulse);
+  halo.scale.setScalar(pulse*1.1);
+  halo.material.opacity = 0.25 + Math.sin(performance.now()*0.003)*0.1;
+  panelGroup.position.y = 1.4 + Math.sin(performance.now()*0.002)*0.03;
+  controls.update();
+  renderer.render(scene, camera);
+  updateStats();
+}
+animate();
+
+setTimeout(() => toastMsg('tap the indigo orb to open the HUD'), 1200);
+</script>
+</body>
+</html>
