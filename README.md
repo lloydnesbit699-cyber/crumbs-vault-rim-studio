@@ -32,3 +32,13 @@ and web version stay in sync from one HTML source.
 
 - `index.html` — the full 3D scaffold (single file, CDN-loaded Three.js + Tailwind)
 - `desktop/` — Tauri 2 Rust shell
+
+## Support
+
+Fund the build through [GitHub Sponsors](https://github.com/sponsors/lloydnesbit699-cyber). Tiers unlock early access as the roadmap moves:
+
+- **$5 / month — Beta Ring Access** — first look at new verb rings before they ship in the public build. Your name in the beta changelog.
+- **$10 / month — Mesh AI Pipeline** — early access to the likeness reconstruction and auto-topology work while it's still in testing, plus your name etched into the credits orb.
+- **$25 / month — Godot Runtime + Panel Editor** — the frontier: runtime hooks, spawn/animate integration, and the 3D parameter panel editor. Heaviest lift on the roadmap, smallest tier.
+
+Every tier is gratitude with a front-row seat. The HUD, the rings, the panels — you shape what gets built next.
